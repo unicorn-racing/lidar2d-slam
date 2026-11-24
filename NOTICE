@@ -1,0 +1,5 @@
+unicorn-slam contains code ported from Cartographer
+(https://github.com/cartographer-project/cartographer), licensed under the
+Apache License, Version 2.0. Copyright 2016 The Cartographer Authors.
+Ported files carry the header
+"Ported from Cartographer (Apache-2.0), Copyright 2016 The Cartographer Authors".

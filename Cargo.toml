@@ -1,0 +1,22 @@
+[package]
+name = "unicorn-slam"
+description = "2D lidar SLAM and localization: a Rust port of Cartographer 2D (Apache-2.0) plus measured improvements"
+version = "0.1.0"
+edition = "2021"
+# Contains code ported from Cartographer (Apache-2.0, Copyright 2016 The Cartographer Authors).
+license = "Apache-2.0"
+
+# Versions are written out (not `workspace = true`) so this crate builds on its own
+# and as a submodule of unicorn-racing/racestack-rs (at crates/unicorn-slam).
+[dependencies]
+# flate2: MIT OR Apache-2.0 (gzip framing of .pbstream files). Pure-Rust backend (miniz_oxide: MIT/Zlib/Apache-2.0).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+# image (MIT OR Apache-2.0, png/pnm only) and serde_yaml (MIT OR Apache-2.0): ROS map import.
+image = { version = "0.25", default-features = false, features = ["png", "pnm"] }
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+
+[dev-dependencies]
+rand = "0.8"
+rand_chacha = "0.3"
