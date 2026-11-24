@@ -5,7 +5,7 @@
 
 - Builds on its own: `cargo build --release`, `cargo test`.
 - Used as a git submodule of `unicorn-racing/racestack` at `crates/unicorn-slam`.
-- Contains code ported from Cartographer (Apache-2.0). See `NOTICE`.
+- Licensed under the Apache License 2.0 (`LICENSE`). Contains code ported from Cartographer (Apache-2.0), translated to Rust and modified; see `NOTICE`.
 
 One test (`tests/pbstream_f.rs`) reads a map from the original stack checkout next to the
 workspace; it needs that checkout to be present.

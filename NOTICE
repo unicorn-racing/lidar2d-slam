@@ -3,3 +3,9 @@ unicorn-slam contains code ported from Cartographer
 Apache License, Version 2.0. Copyright 2016 The Cartographer Authors.
 Ported files carry the header
 "Ported from Cartographer (Apache-2.0), Copyright 2016 The Cartographer Authors".
+
+Changes: the ported files are translations of the Cartographer C++ sources into Rust
+and were modified for this project (APIs, data types, and the measured improvements
+described in README.md). They are not the original Cartographer files.
+
+The whole crate is licensed under the Apache License, Version 2.0 (see LICENSE).
