@@ -7,7 +7,7 @@ edition = "2021"
 license = "Apache-2.0"
 
 # Versions are written out (not `workspace = true`) so this crate builds on its own
-# and as a submodule of unicorn-racing/racestack-rs (at crates/unicorn-slam).
+# and as a submodule of unicorn-racing/racestack (at crates/unicorn-slam).
 [dependencies]
 # flate2: MIT OR Apache-2.0 (gzip framing of .pbstream files). Pure-Rust backend (miniz_oxide: MIT/Zlib/Apache-2.0).
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
