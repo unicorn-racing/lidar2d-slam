@@ -228,3 +228,63 @@ fn ros_map_is_constrained_far_from_its_origin() {
     assert!(map_constraints(20.0, false) > 0);
     assert_eq!(map_constraints(20.0, true), 0);
 }
+
+/// Odometry timeout: the age and staleness queries, and a gap in the wheel odometry (driver
+/// silent while the car stood, e.g. the drive gate off) that must not read as wheelspin when it
+/// comes back. Off (the default), the first sample after the gap gives the speed over the whole
+/// gap and the next one a jump the friction check calls slip (measured here: one closure).
+#[test]
+fn odometry_timeout_ignores_the_gap() {
+    let run = |timeout: f64| {
+        let (g, _) = room();
+        let mut o = LocalizerOptions::stack(true, true);
+        o.odom_speed_only = true;
+        o.slip_gate = Some(SlipGateOptions {
+            max_speed_error: 0.5,
+            max_accel: 3.76,
+            hold_s: 0.5,
+            window_s: 0.1,
+        });
+        let mut l = Localizer::new(FrozenMap::from_grid(g, "test"), o, Pose2::IDENTITY);
+        l.set_odometry_timeout(timeout);
+        assert_eq!(l.odometry_age(0.0), None);
+        assert_eq!(l.odometry_stale(0.0), timeout > 0.0);
+        let mut x = 0.0;
+        let mut t: f64 = 0.0;
+        let step = |l: &mut Localizer, t: f64, x: f64| {
+            for k in 0..4 {
+                l.add_imu(ImuSample {
+                    time: t - 0.02 + k as f64 * 0.005,
+                    gyro_z: 0.0,
+                });
+            }
+            l.add_odometry(OdometrySample {
+                time: t,
+                pose: Pose2::new(x, 0.0, 0.0),
+            });
+        };
+        // Standing, odometry at 50 Hz for 0.5 s.
+        while t < 0.5 {
+            t += 0.02;
+            step(&mut l, t, x);
+        }
+        assert!(!l.odometry_stale(t + 0.1));
+        assert!((l.odometry_age(t + 0.1).unwrap() - 0.1).abs() < 1e-9);
+        // Silent for 1 s (the car stands), then 1 m/s from the first sample on.
+        assert_eq!(l.odometry_stale(t + 1.0), timeout > 0.0);
+        t += 1.0;
+        step(&mut l, t, x);
+        for _ in 0..10 {
+            t += 0.02;
+            x += 0.02;
+            step(&mut l, t, x);
+        }
+        l.gate_stats.closures
+    };
+    assert_eq!(run(0.2), 0, "with the timeout the gap is not a wheel speed");
+    assert_eq!(
+        run(0.0),
+        1,
+        "off (before): the jump after the gap closes the gate"
+    );
+}

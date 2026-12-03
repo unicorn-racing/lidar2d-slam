@@ -114,6 +114,8 @@ pub struct LocalTrajectoryBuilder {
     pub sensor_to_tracking: Pose2,
     /// Wheel-slip gate state, also applied to an extrapolator created later.
     odom_velocity_enabled: bool,
+    /// Odometry timeout [s] (0 = off), also applied to an extrapolator created later.
+    odom_timeout: f64,
     /// Linear velocity (local frame) for the extrapolator created at the first sample.
     velocity_seed: Option<[f64; 2]>,
 }
@@ -127,6 +129,7 @@ impl LocalTrajectoryBuilder {
             options,
             sensor_to_tracking,
             odom_velocity_enabled: true,
+            odom_timeout: 0.0,
             velocity_seed: None,
         }
     }
@@ -139,6 +142,7 @@ impl LocalTrajectoryBuilder {
             }
             e.add_pose(time, Pose2::IDENTITY);
             e.set_odometry_velocity_enabled(self.odom_velocity_enabled);
+            e.set_odometry_timeout(self.odom_timeout);
             if let Some(v) = self.velocity_seed.take() {
                 e.set_pose_velocity(v);
             }
@@ -151,6 +155,14 @@ impl LocalTrajectoryBuilder {
         self.odom_velocity_enabled = on;
         if let Some(e) = self.extrapolator.as_mut() {
             e.set_odometry_velocity_enabled(on);
+        }
+    }
+
+    /// See [`PoseExtrapolator::set_odometry_timeout`].
+    pub fn set_odometry_timeout(&mut self, timeout: f64) {
+        self.odom_timeout = timeout;
+        if let Some(e) = self.extrapolator.as_mut() {
+            e.set_odometry_timeout(timeout);
         }
     }
 

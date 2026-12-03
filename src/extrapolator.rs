@@ -41,6 +41,8 @@ pub struct PoseExtrapolator {
     /// Wheel-slip gate (set by the localizer): while false the linear velocity comes from the
     /// poses even when odometry arrives. Default true (Cartographer behaviour).
     odom_velocity_enabled: bool,
+    /// Odometry older than this at a pose or an extrapolation is dropped [s]; infinite = off.
+    odom_timeout: f64,
     /// Gravity estimate (`enable_gravity`); None = identity gravity alignment.
     gravity: Option<GravityState>,
 }
@@ -67,6 +69,7 @@ impl PoseExtrapolator {
             ang_vel_odom: 0.0,
             last_extrapolated_time: f64::NEG_INFINITY,
             odom_velocity_enabled: true,
+            odom_timeout: f64::INFINITY,
             gravity: None,
         }
     }
@@ -158,6 +161,35 @@ impl PoseExtrapolator {
         self.odom_velocity_enabled = on;
     }
 
+    /// Odometry timeout [s] (`<= 0` = off, the default): at a pose or an extrapolation, odometry
+    /// whose newest sample is older than this is dropped, so the velocity and yaw rate come from
+    /// the poses (as without odometry) instead of the last wheel speed held forever. When
+    /// odometry comes back, two new samples define its velocity again (none across the gap).
+    pub fn set_odometry_timeout(&mut self, timeout: f64) {
+        self.odom_timeout = if timeout > 0.0 {
+            timeout
+        } else {
+            f64::INFINITY
+        };
+    }
+
+    /// Odometry is in use: at least two samples, none expired.
+    pub fn has_odometry(&self) -> bool {
+        self.odom.len() >= 2
+    }
+
+    fn expire_odometry(&mut self, time: f64) {
+        if self
+            .odom
+            .back()
+            .is_some_and(|o| time - o.time > self.odom_timeout)
+        {
+            self.odom.clear();
+            self.lin_vel_odom = [0.0; 2];
+            self.ang_vel_odom = 0.0;
+        }
+    }
+
     /// Seeds the pose-derived linear velocity (local frame) until two poses define it: a
     /// trajectory restarted while the car moves (relocalization, initial pose) otherwise
     /// predicts the first scans at standstill.
@@ -199,6 +231,7 @@ impl PoseExtrapolator {
     }
 
     pub fn add_pose(&mut self, time: f64, pose: Pose2) {
+        self.expire_odometry(time);
         self.poses.push_back((time, pose));
         while self.poses.len() > 2 && self.poses[1].0 <= time - self.pose_queue_duration {
             self.poses.pop_front();
@@ -331,6 +364,7 @@ impl PoseExtrapolator {
     }
 
     pub fn extrapolate(&mut self, time: f64) -> Pose2 {
+        self.expire_odometry(time);
         let (t, p) = *self.poses.back().expect("extrapolator has a pose");
         let dt = (time - t).max(0.0);
         let v = self.linear_velocity();
@@ -399,6 +433,47 @@ mod tests {
         assert!((e.linear_velocity()[0] - 2.0).abs() < 1e-9);
         e.set_odometry_velocity_enabled(true);
         assert!((e.linear_velocity()[0] - 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn stale_odometry_falls_back_to_poses() {
+        let odo = |e: &mut PoseExtrapolator, t: f64, x: f64| {
+            e.add_odometry(OdometrySample {
+                time: t,
+                pose: Pose2::new(x, 0.0, 0.0),
+            })
+        };
+        for timeout in [0.0, 0.2] {
+            let mut e = PoseExtrapolator::new(0.001);
+            e.set_odometry_timeout(timeout);
+            e.add_pose(0.0, Pose2::IDENTITY);
+            e.add_pose(0.1, Pose2::new(0.2, 0.0, 0.0)); // poses: 2 m/s
+            odo(&mut e, 0.1, 0.0);
+            odo(&mut e, 0.12, 0.1); // wheel: 5 m/s, then silent
+            let p = e.extrapolate(0.2);
+            assert!((p.x - 0.2 - 0.5).abs() < 1e-9, "fresh: wheel speed, {}", p.x);
+            let p = e.extrapolate(0.5);
+            if timeout > 0.0 {
+                // 0.38 s after the last sample: the poses' 2 m/s.
+                assert!(!e.has_odometry());
+                assert!((p.x - 0.2 - 0.8).abs() < 1e-9, "stale: {}", p.x);
+            } else {
+                // Off: the last wheel speed is held (the behaviour before).
+                assert!((p.x - 0.2 - 2.0).abs() < 1e-9, "off: {}", p.x);
+            }
+        }
+        // Back after the gap: no velocity across it (0.1 m over 0.48 s), two new samples.
+        let mut e = PoseExtrapolator::new(0.001);
+        e.set_odometry_timeout(0.2);
+        e.add_pose(0.0, Pose2::IDENTITY);
+        e.add_pose(0.1, Pose2::new(0.2, 0.0, 0.0));
+        odo(&mut e, 0.1, 0.0);
+        odo(&mut e, 0.12, 0.1);
+        e.extrapolate(0.5);
+        odo(&mut e, 0.6, 0.2);
+        assert!((e.linear_velocity()[0] - 2.0).abs() < 1e-9);
+        odo(&mut e, 0.62, 0.26);
+        assert!((e.linear_velocity()[0] - 3.0).abs() < 1e-9);
     }
 
     #[test]
