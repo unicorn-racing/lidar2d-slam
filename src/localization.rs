@@ -680,6 +680,8 @@ pub struct Localizer {
     scale_sums: (f64, f64),
     /// Time of the last odometry sample (for the wheel speed).
     odo_last_time: Option<f64>,
+    /// Odometry timeout [s] (0 = off; `set_odometry_timeout`).
+    odom_timeout: f64,
     /// Gyro yaw integrated with a zero-order hold up to the last sample (`odom_speed_only`
     /// and the gate's yaw rate), and its value at the last odometry sample.
     gyro_last: Option<ImuSample>,
@@ -799,6 +801,7 @@ impl Localizer {
             scale_anchor: None,
             scale_sums: (0.0, 0.0),
             odo_last_time: None,
+            odom_timeout: 0.0,
             gyro_last: None,
             gyro_yaw: 0.0,
             odo_gyro_yaw: None,
@@ -1371,8 +1374,15 @@ impl Localizer {
     /// Signed forward wheel distance at `time`, extrapolated from the last odometry sample at its
     /// forward speed.
     fn wheel_at(&self, time: f64) -> f64 {
-        self.odo_last_time
-            .map_or(0.0, |t| self.odo_fwd_dist + self.odo_fwd_speed * (time - t))
+        // Not past the odometry timeout: a silent wheel does not keep moving.
+        let limit = if self.odom_timeout > 0.0 {
+            self.odom_timeout
+        } else {
+            f64::INFINITY
+        };
+        self.odo_last_time.map_or(0.0, |t| {
+            self.odo_fwd_dist + self.odo_fwd_speed * (time - t).min(limit)
+        })
     }
 
     /// Along-track pin bookkeeping at a matched scan (`along_odom_guard`): pinned at a scan where
@@ -1511,6 +1521,7 @@ impl Localizer {
             }
             self.local = LocalTrajectoryBuilder::new(self.options.local, self.sensor_to_tracking);
             self.local.set_odometry_velocity_enabled(self.gate_open);
+            self.local.set_odometry_timeout(self.odom_timeout);
         }
         self.initial = Some(map_pose);
         self.initial_time = None;
@@ -1875,7 +1886,13 @@ impl Localizer {
                     self.odo_abs_dist += (d.x * k).abs();
                     self.odo_fwd_dist += d.x * k;
                     if let Some(t0) = prev_time.filter(|t0| s.time > *t0) {
-                        self.odo_fwd_speed = d.x * k / (s.time - t0);
+                        // After a gap longer than the timeout: the distance is right, the speed
+                        // (distance / gap) is not; take it from the next pair.
+                        self.odo_fwd_speed = if self.odom_gap(s.time, t0) {
+                            0.0
+                        } else {
+                            d.x * k / (s.time - t0)
+                        };
                     }
                 }
                 let step = match (gyro_now, self.odo_gyro_yaw) {
@@ -1888,7 +1905,7 @@ impl Localizer {
                 };
                 self.odo_corr = self.odo_corr.compose(&step);
                 if let (Some(g), Some(t0)) = (self.options.slip_gate, prev_time) {
-                    if s.time > t0 {
+                    if s.time > t0 && !self.odom_gap(s.time, t0) {
                         self.gate_wheel(s.time, d.x * k / (s.time - t0), g);
                     }
                 }
@@ -1917,6 +1934,37 @@ impl Localizer {
                 }
             }
         }
+    }
+
+    /// Odometry timeout [s] (`<= 0` = off, the default: the behaviour before). Odometry whose
+    /// newest sample is older than this is not used to predict (the front end's and the
+    /// output's extrapolators fall back to the matched poses, as without odometry), the wheel
+    /// distance is not extrapolated past it, and the first sample after such a gap feeds neither
+    /// a wheel speed nor the slip gate. The caller decides what to publish meanwhile
+    /// ([`Self::odometry_age`]).
+    pub fn set_odometry_timeout(&mut self, timeout: f64) {
+        self.odom_timeout = timeout.max(0.0);
+        self.local.set_odometry_timeout(self.odom_timeout);
+        if let Some(e) = self.out_ext.as_mut() {
+            e.set_odometry_timeout(self.odom_timeout);
+        }
+    }
+
+    /// Time since the last odometry sample at `time` [s]; None before the first one.
+    pub fn odometry_age(&self, time: f64) -> Option<f64> {
+        self.odo_last_time.map(|t| time - t)
+    }
+
+    /// Odometry is stale at `time`: none yet, or none within the timeout (false when off).
+    pub fn odometry_stale(&self, time: f64) -> bool {
+        self.odom_timeout > 0.0
+            && self
+                .odometry_age(time)
+                .map_or(true, |a| a > self.odom_timeout)
+    }
+
+    fn odom_gap(&self, time: f64, prev: f64) -> bool {
+        self.odom_timeout > 0.0 && time - prev > self.odom_timeout
     }
 
     /// Map pose, map-frame velocity and yaw rate extrapolated to `time` (not before the last
@@ -2084,8 +2132,12 @@ impl Localizer {
         } else {
             None
         };
+        let odom_timeout = self.odom_timeout;
         let e = self.out_ext.get_or_insert_with(|| {
-            crate::extrapolator::PoseExtrapolator::new(self.options.local.pose_queue_duration)
+            let mut e =
+                crate::extrapolator::PoseExtrapolator::new(self.options.local.pose_queue_duration);
+            e.set_odometry_timeout(odom_timeout);
+            e
         });
         e.add_pose(r.time, r.local_pose);
         if fresh {
