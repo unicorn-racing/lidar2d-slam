@@ -619,6 +619,16 @@ pub struct Localizer {
     /// condition; require this many consecutive verified pairs (default 1: the pair itself).
     pub slip_verify_any_gate: bool,
     pub slip_verify_pairs: usize,
+    /// Slip gate (2026-11-29-i104-loc-compare): the wheel-vs-scan speed check counts a window
+    /// only where the scans observe the along-track direction (the `slip_gate_settled_check`
+    /// information test, here also while the gate is open). On a straight the scans do not see,
+    /// the scan-matched velocity is the prediction plus drift and must not overrule the wheel:
+    /// on the Isaac I104 duct track it read 0.5-0.8 m/s above the truth at braking onsets, closed
+    /// the gate and the front end then ran on that velocity. The friction-limit check is
+    /// unchanged. The value is the along-track information ratio both ends of the window must
+    /// reach (the settled check uses 1/(e^(6·scan_period/hold)−1) ≈ 0.35). Default 0 = off:
+    /// bit-identical to the behaviour before.
+    pub gate_speed_min_info: f64,
     /// Body velocity (forward, left) measured by the two results of a slip-time Apply, for the
     /// restart (`carry_velocity`): the failing front end's own velocity is what ran away. The
     /// diagnostic `slip_verify_front_end_velocity` carries the front end's velocity instead.
@@ -762,6 +772,7 @@ impl Localizer {
             slip_chain: 0,
             slip_verify_any_gate: false,
             slip_verify_pairs: 1,
+            gate_speed_min_info: 0.0,
             slip_velocity: None,
             slip_verify_front_end_velocity: false,
             slip_verify_fast_retry: false,
@@ -1647,9 +1658,12 @@ impl Localizer {
         // only where the scans settle the closed-state front end within the hold.
         let k_min = 1.0 - (-6.0 * self.scan_period / g.hold_s).exp();
         let r_min = k_min / (1.0 - k_min);
-        let counted = !self.options.slip_gate_settled_check
+        let counted = (!self.options.slip_gate_settled_check
             || self.pose_hist.iter().all(|h| h.2)
-            || (ratio0 >= r_min && self.along_info_ratio >= r_min);
+            || (ratio0 >= r_min && self.along_info_ratio >= r_min))
+            && (self.gate_speed_min_info <= 0.0
+                || (ratio0 >= self.gate_speed_min_info
+                    && self.along_info_ratio >= self.gate_speed_min_info));
         let triggered = counted && (sum / n as f64 - vb[0]).hypot(vb[1]) > g.max_speed_error;
         if triggered {
             self.gate_stats.speed_triggers += 1;
