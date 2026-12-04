@@ -17,7 +17,7 @@
   <img alt="crate: unicorn-slam" src="https://img.shields.io/badge/crate-unicorn--slam-6E8BFF?style=flat-square">
 </p>
 
-<p align="center"><sub><a href="https://github.com/unicorn-racing/racestack">racestack</a> · <a href="https://github.com/unicorn-racing/ur-pit">ur-pit</a> · <b>lidar2d-slam</b> · <a href="https://github.com/unicorn-racing/sim">sim</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
+<p align="center"><sub><a href="https://github.com/unicorn-racing/racestack">racestack</a> · <a href="https://github.com/unicorn-racing/ur-pit">ur-pit</a> · <b>lidar2d-slam</b> · <a href="https://github.com/unicorn-racing/sim-isaac">sim-isaac</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
 
 <p align="center">
   <img src="docs/img/mapping.gif" alt="a map being built during one lap" width="100%">
